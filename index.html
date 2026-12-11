@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b1026">
+<title>Himmlische Nacht – Sonne, Mond & Wetter</title>
+<style>
+  :root{
+    --bg:#0b1026; --panel:#141a35; --panel2:#1b2347; --text:#e8ecff;
+    --dim:#8b93b8; --sun:#ffd257; --moon:#cfd8ff; --ok:#4ade80; --warn:#f87171;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-text-size-adjust:100%;
+    overflow-x:hidden;
+  }
+  #startOverlay{
+    position:fixed; inset:0; z-index:50; background:rgba(6,9,24,.96);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:16px; text-align:center; padding:24px;
+  }
+  #startOverlay h1{font-size:1.5rem;}
+  #startOverlay p{color:var(--dim); max-width:420px; line-height:1.5;}
+  #startBtn{
+    font-size:1.1rem; padding:14px 34px; border-radius:14px; border:none;
+    background:linear-gradient(135deg,#4f6df5,#7b3ff2); color:#fff; font-weight:600;
+    cursor:pointer;
+  }
+  main{max-width:560px; margin:0 auto; padding:10px 10px 40px; display:flex; flex-direction:column; gap:10px;}
+  header{
+    display:flex; justify-content:space-between; align-items:baseline; gap:8px;
+    padding:6px 4px 0;
+  }
+  header .title{font-weight:700; font-size:1.05rem;}
+  header .loc{color:var(--dim); font-size:.8rem; text-align:right;}
+  .card{background:var(--panel); border-radius:14px; padding:12px;}
+  .card h2{font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin-bottom:8px;}
+  #skyCanvas{width:100%; height:300px; display:block; border-radius:10px; touch-action:none;}
+  .row{display:flex; gap:10px;}
+  .row .card{flex:1; min-width:0;}
+  .big{font-size:1.35rem; font-weight:700;}
+  .sub{color:var(--dim); font-size:.8rem; margin-top:2px; line-height:1.45;}
+  .badge{
+    display:inline-flex; align-items:center; gap:6px; margin-top:8px;
+    padding:4px 10px; border-radius:999px; font-size:.8rem; font-weight:600;
+  }
+  .badge.up{background:rgba(74,222,128,.15); color:var(--ok);}
+  .badge.down{background:rgba(248,113,113,.15); color:var(--warn);}
+  #moonRow{display:flex; align-items:center; gap:14px;}
+  #moonCanvas{width:96px; height:96px; flex:none;}
+  #optimal{font-size:1.05rem; line-height:1.5;}
+  #optimal .when{color:var(--ok); font-weight:700;}
+  #optimal .countdown{color:var(--text); font-variant-numeric:tabular-nums;}
+  #toast{
+    position:fixed; left:50%; bottom:18px; transform:translateX(-50%) translateY(120px);
+    background:#222b55; color:var(--text); border:1px solid #3b4a8f;
+    padding:12px 18px; border-radius:12px; font-size:.95rem; z-index:60;
+    transition:transform .3s ease; max-width:92vw; text-align:center;
+    box-shadow:0 8px 30px rgba(0,0,0,.5);
+  }
+  #toast.show{transform:translateX(-50%) translateY(0);}
+  footer{color:var(--dim); font-size:.7rem; text-align:center; padding:4px 0 10px;}
+  .err{color:var(--warn); font-size:.8rem;}
+</style>
+</head>
+<body>
+
+<div id="startOverlay">
+  <h1>🌙 Himmlische Nacht</h1>
+  <p>Die App braucht <b>Standort</b> und <b>Kompass</b> (Bewegungssensor).
+     Beides funktioniert nur über eine verschlüsselte Verbindung (HTTPS) oder
+     <code>localhost</code>. Tippe unten, um zu starten.</p>
+  <button id="startBtn">Standort &amp; Kompass aktivieren</button>
+  <p class="err" id="startError" style="display:none"></p>
+</div>
+
+<main>
+  <header>
+    <div class="title">Himmlische Nacht</div>
+    <div class="loc" id="locInfo">Standort wird ermittelt…</div>
+  </header>
+
+  <div class="card">
+    <h2>Himmel – Blickrichtung drehen (Kompass oder ziehen)</h2>
+    <canvas id="skyCanvas"></canvas>
+    <div class="sub" id="headingInfo">Kompass: warte auf Sensor…</div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <h2>☀️ Sonne</h2>
+      <div class="big" id="sunAlt">–</div>
+      <div class="sub" id="sunInfo">Höhe / Azimut</div>
+      <span class="badge down" id="sunBadge">unter dem Horizont</span>
+      <div class="sub" id="sunTimes"></div>
+    </div>
+    <div class="card">
+      <h2>🌙 Mond</h2>
+      <div class="big" id="moonAlt">–</div>
+      <div class="sub" id="moonInfo">Höhe / Azimut</div>
+      <span class="badge down" id="moonBadge">unter dem Horizont</span>
+      <div class="sub" id="moonTimes"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Mondphase</h2>
+    <div id="moonRow">
+      <canvas id="moonCanvas" width="192" height="192"></canvas>
+      <div>
+        <div class="big" id="phaseName">–</div>
+        <div class="sub" id="phaseInfo">–</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Wetter (Open-Meteo, stündlich)</h2>
+    <div class="sub" id="weatherNow">–</div>
+    <div style="height:8px"></div>
+    <h2>Nächstes Zielzeitfenster</h2>
+    <div class="sub">Sonne unter dem Horizont &nbsp;•&nbsp; Mond über dem Horizont &nbsp;•&nbsp; Wolken &lt; 50 %</div>
+    <div id="optimal" style="margin-top:6px">Warte auf Standort & Wetterdaten…</div>
+  </div>
+
+  <footer>Alle Himmelsberechnungen laufen lokal im Browser (eigenes JavaScript).</footer>
+</main>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   1) ASTRONOMIE – reine Mathematik, keine Bibliotheken
+   ============================================================ */
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const norm360 = x => ((x % 360) + 360) % 360;
+
+// Julianisches Datum aus JS-Datum
+function julianDay(date){ return date.getTime()/86400000 + 2440587.5; }
+
+// --- Sonne: ekliptikale -> äquatoriale Koordinaten (niedrige Präzision, ~0.01°)
+function sunEquatorial(date){
+  const n = julianDay(date) - 2451545.0;          // Tage seit J2000
+  const g = norm360(357.5291 + 0.98560028*n) * D2R; // mittleres Anomalie
+  const C = 1.9148*Math.sin(g) + 0.0200*Math.sin(2*g) + 0.0003*Math.sin(3*g);
+  const L = norm360(280.459 + 0.98564736*n) + C;    // ekliptikale Länge
+  const eps = (23.439 - 0.00000036*n) * D2R;         // Schiefe der Ekliptik
+  const lam = L * D2R;
+  const ra  = Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam));
+  const dec = Math.asin(Math.sin(eps)*Math.sin(lam));
+  return { ra, dec, lam: L };
+}
+
+// --- Mond: Bahnelemente -> ekliptikal -> äquatorial (niedrige Präzision, ~0.3°)
+function moonEquatorial(date){
+  const d = julianDay(date) - 2451545.0;   // Tage seit J2000
+  const T = d / 36525;                     // Julianische Jahrhunderte
+  // Mittlere Bahnelemente des Mondes (J2000, lineare Raten)
+  const Om  = norm360(125.04452 - 0.0529537724*d) * D2R; // aufsteigender Knoten
+  const inc = 5.145396 * D2R;                                // Bahnneigung
+  const w   = norm360(318.30848 + 0.164357*d)     * D2R; // Argument des Perigäums
+  const M   = norm360(134.963   + 13.064993*d)      * D2R; // mittlere Anomalie
+  const e = 0.054900;
+  // Kepler-Gleichung numerisch lösen: M = E - e·sin(E)
+  let E = M;
+  for (let k = 0; k < 10; k++)
+    E = E - (E - e*Math.sin(E) - M) / (1 - e*Math.cos(E));
+  const v = Math.atan2(Math.sqrt(1 - e*e)*Math.sin(E), Math.cos(E) - e); // wahre Anomalie
+  const rnorm = 1 - e*Math.cos(E);   // Abstand in Einheiten der mittleren Distanz a
+  const u = v + w;                    // Argument der Breite
+  // Ekliptikale Koordinaten (Bahn um die Ekliptik)
+  const beta = Math.asin(Math.sin(u)*Math.sin(inc));
+  const lam  = Om + Math.atan2(Math.sin(u)*Math.cos(inc), Math.cos(u));
+  // -> äquatoriale Koordinaten
+  const eps = (23.439291 - 0.0130042*T) * D2R; // Schiefe der Ekliptik
+  const ra  = Math.atan2(
+      Math.sin(lam)*Math.cos(eps) - Math.tan(beta)*Math.sin(eps), Math.cos(lam));
+  const dec = Math.asin(
+      Math.sin(beta)*Math.cos(eps) + Math.cos(beta)*Math.sin(eps)*Math.sin(lam));
+  const distRE = rnorm * 60.27;   // geozentrische Distanz in Erdradien
+  return { ra, dec, lam: norm360(lam*R2D), distRE };
+}
+
+// --- Äquatorial -> horizontal (Höhe & Azimut, Azimut von Nord im Uhrzeigersinn)
+// distRE (optional): geozentrische Distanz in Erdradien -> Topocentrische Parallaxe
+function equatorialToHorizontal(ra, dec, date, lat, lon, distRE){
+  const phi = lat * D2R;
+  const d = julianDay(date) - 2451545.0;
+  const gmst = norm360(280.46061837 + 360.98564736629 * d); // Grad
+  const lst = norm360(gmst + lon);                            // lokale Sternzeit
+  const H = (lst*D2R) - ra;                                      // Stundenwinkel
+  // geozentrische horizontale Koordinaten
+  const sinAlt = Math.sin(dec)*Math.sin(phi) + Math.cos(dec)*Math.cos(phi)*Math.cos(H);
+  const alt = Math.asin(sinAlt);
+  const az = Math.atan2(
+      -Math.cos(dec)*Math.sin(H),
+      Math.sin(dec)*Math.cos(phi) - Math.cos(dec)*Math.sin(phi)*Math.cos(H)
+  );
+  if (!distRE) return { alt: alt*R2D, az: norm360(az*R2D) };
+  // Topozentrische Parallaxe (Vektormethode): Beobachter steht auf der Erdoberfläche.
+  // Koordinaten: x -> Meridian (H=0), y -> West (H=90°), z -> Himmelspol
+  const up = [Math.cos(phi), 0, Math.sin(phi)];
+  const north = [-Math.sin(phi), 0, Math.cos(phi)];
+  const east = [0, -1, 0];
+  const mx = distRE*Math.cos(dec)*Math.cos(H);
+  const my = distRE*Math.cos(dec)*Math.sin(H);
+  const mz = distRE*Math.sin(dec);
+  const vx = mx - up[0], vy = my - up[1], vz = mz - up[2];
+  const len = Math.hypot(vx, vy, vz);
+  const altT = Math.asin((vx*up[0] + vy*up[1] + vz*up[2]) / len);
+  const azT = Math.atan2(vx*east[0] + vy*east[1] + vz*east[2],
+                         vx*north[0] + vy*north[1] + vz*north[2]);
+  return { alt: altT*R2D, az: norm360(azT*R2D) };
+}
+
+function sunPosition(date, lat, lon){
+  const eq = sunEquatorial(date);
+  return equatorialToHorizontal(eq.ra, eq.dec, date, lat, lon);
+}
+function moonPosition(date, lat, lon){
+  const eq = moonEquatorial(date);
+  return equatorialToHorizontal(eq.ra, eq.dec, date, lat, lon, eq.distRE);
+}
+
+// --- Mondphase (aus tatsächlicher Geometrie Sonne/Mond, genauer als lineare Formel)
+const SYNODIC = 29.530588853;
+function moonPhaseInfo(date){
+  const lamSun  = sunEquatorial(date).lam;   // ekliptikale Länge Sonne (Grad)
+  const lamMoon = moonEquatorial(date).lam;  // ekliptikale Länge Mond (Grad)
+  const elong = norm360(lamMoon - lamSun);   // 0=Neumond, 180=Vollmond
+  const phase = elong / 360;                  // 0..1
+  const age = phase * SYNODIC;                 // Mondalter in Tagen
+  const illum = (1 - Math.cos(elong*D2R)) / 2;
+  const waxing = elong < 180;
+  let name;
+  const p = phase;
+  if (p < 0.03 || p > 0.97)      name = "Neumond 🌑";
+  else if (p < 0.22)             name = waxing ? "Zunehmende Sichel 🌒" : "Abnehmende Sichel 🌘";
+  else if (p < 0.28)             name = "Erstes Viertel 🌓";
+  else if (p < 0.47)             name = "Zunehmender Mond 🌔";
+  else if (p < 0.53)             name = "Vollmond 🌕";
+  else if (p < 0.72)             name = "Abnehmender Mond 🌖";
+  else if (p < 0.78)             name = "Letztes Viertel 🌗";
+  else                            name = "Abnehmender Sichel-Mond 🌘";
+  return { age, phase, illum, waxing, name };
+}
+
+/* ============================================================
+   2) ZUSTAND
+   ============================================================ */
+const state = {
+  lat: null, lon: null, acc: null, placeName: "",
+  heading: null,          // Kompass-Richtung in Grad (0 = Norden)
+  manualHeading: 0,       // Offset fürs Desktop-Testen (Ziehen)
+  sensorActive: false,
+  weather: null,           // {time[], cloud[], temp[]}
+  lastSunUp: null, lastMoonUp: null,
+  optimal: null,
+};
+
+const $ = id => document.getElementById(id);
+function toast(msg, ms=4000){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._h);
+  toast._h = setTimeout(()=>t.classList.remove("show"), ms);
+}
+
+/* ============================================================
+   3) SENSOREN: GEOLOCATION + ORIENTATION
+   ============================================================ */
+function startSensors(){
+  if (!("geolocation" in navigator)){
+    $("startError").style.display="block";
+    $("startError").textContent="Dieser Browser unterstützt keine Geolocation.";
+    return;
+  }
+  navigator.geolocation.watchPosition(onPos, onPosErr,
+    { enableHighAccuracy:true, timeout:20000, maximumAge:10000 });
+
+  const handleOrient = e => {
+    let heading = null;
+    if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading))
+      heading = e.webkitCompassHeading;                       // iOS
+    else if (e.alpha !== null && e.absolute === true)
+      heading = norm360(360 - e.alpha);                          // Android (absolut)
+    else if (e.alpha !== null && !state.sensorActive)
+      heading = norm360(360 - e.alpha);                            // Fallback
+    if (heading !== null){
+      state.heading = norm360(heading + state.manualHeading);
+      state.sensorActive = true;
+    }
+  };
+  window.addEventListener("deviceorientationabsolute", handleOrient, true);
+  window.addEventListener("deviceorientation", handleOrient, true);
+
+  if (typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function"){
+    DeviceOrientationEvent.requestPermission()
+      .then(r => { if (r !== "granted") toast("Kompass-Zugriff verweigert."); })
+      .catch(()=>{});
+  }
+}
+
+function onPos(p){
+  state.lat = p.coords.latitude;
+  state.lon = p.coords.longitude;
+  state.acc = p.coords.accuracy;
+  $("locInfo").textContent =
+    `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)} (±${Math.round(state.acc)} m)` +
+    (state.placeName ? " – " + state.placeName : "");
+  reverseGeocode(state.lat, state.lon);
+  loadWeather();
+}
+function onPosErr(err){
+  $("locInfo").textContent = "";
+  const msg = err.code===1 ? "Standortzugriff verweigert." :
+              err.code===2 ? "Position nicht verfügbar." : "Zeitüberschreitung.";
+  $("startError").style.display="block";
+  $("startError").textContent = msg;
+  toast(msg);
+}
+
+async function reverseGeocode(lat, lon){
+  if (state.placeName) return;
+  try{
+    const r = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=de`);
+    const j = await r.json();
+    state.placeName = [j.locality||j.city, j.principalSubdivision].filter(Boolean).join(", ");
+    if (state.placeName) $("locInfo").textContent += " – " + state.placeName;
+  }catch(e){ /* nicht kritisch */ }
+}
+
+/* ============================================================
+   4) WETTER (Open-Meteo, kein API-Key nötig)
+   ============================================================ */
+async function loadWeather(){
+  if (state.lat === null) return;
+  if (loadWeather._busy) return; loadWeather._busy = true;
+  try{
+    const url = "https://api.open-meteo.com/v1/forecast" +
+      `?latitude=${state.lat}&longitude=${state.lon}` +
+      "&hourly=cloud_cover,temperature_2m" +
+      "&daily=sunrise,sunset" +
+      "&forecast_days=4&timezone=auto";
+    const r = await fetch(url);
+    const j = await r.json();
+    state.weather = {
+      time: j.hourly.time.map(s => new Date(s)),
+      cloud: j.hourly.cloud_cover,
+      temp: j.hourly.temperature_2m,
+      sunrise: j.daily.sunrise ? j.daily.sunrise.map(s=>new Date(s)) : [],
+      sunset: j.daily.sunset ? j.daily.sunset.map(s=>new Date(s)) : [],
+    };
+    updateOptimal();
+    updateWeatherNow();
+    updateSunTimes();
+  }catch(e){
+    $("weatherNow").innerHTML = '<span class="err">Wetterdaten nicht verfügbar (Offline?).</span>';
+  }finally{ loadWeather._busy = false; }
+}
+
+function updateWeatherNow(){
+  const w = state.weather;
+  if (!w) return;
+  const now = new Date();
+  let idx = 0, best = Infinity;
+  for (let i=0;i<w.time.length;i++){
+    const dt = Math.abs(w.time[i]-now);
+    if (dt<best){best=dt; idx=i;}
+  }
+  $("weatherNow").textContent =
+    `Jetzt: ${Math.round(w.temp[idx])} °C, Wolken ${Math.round(w.cloud[idx]??-1)} %` +
+    `  •  ${w.time.length} Stunden Vorhersage geladen.`;
+}
+
+function updateSunTimes(){
+  const w = state.weather;
+  if (!w || !w.sunrise.length) return;
+  const fmt = d => d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+  $("sunTimes").textContent =
+    `Sonnenaufgang heute: ${fmt(w.sunrise[0])} · Sonnenuntergang: ${fmt(w.sunset[0])}`;
+}
+
+/* --- Nächstes Zeitfenster: Sonne unten + Mond oben + Wolken < 50 % --- */
+function updateOptimal(){
+  if (!state.weather || state.lat===null){ return; }
+  const w = state.weather;
+  const now = Date.now();
+  let found = null;
+  for (let i=0;i<w.time.length;i++){
+    if (w.time[i].getTime() < now + 60000) continue;
+    const cloud = w.cloud[i];
+    if (cloud == null || cloud >= 50) continue;
+    const sun = sunPosition(w.time[i], state.lat, state.lon);
+    if (sun.alt >= 0) continue;                    // Sonne muss UNTER dem Horizont sein
+    const moon = moonPosition(w.time[i], state.lat, state.lon);
+    if (moon.alt <= 0) continue;                    // Mond MUSS über dem Horizont sein
+    found = { time: w.time[i], cloud, moonAlt: moon.alt, moonAz: moon.az };
+    break;
+  }
+  state.optimal = found;
+  if (!found){
+    $("optimal").innerHTML = '<span class="err">Kein passendes Zeitfenster in den nächsten ' +
+      w.time.length + ' Stunden gefunden.</span>';
+  }
+}
+
+function renderOptimalCountdown(){
+  const f = state.optimal;
+  if (!f) return;
+  const diff = f.time.getTime() - Date.now();
+  const h = Math.floor(diff/3600000),
+        m = Math.floor(diff%3600000/60000),
+        s = Math.floor(diff%60000/1000);
+  const pad = n => String(n).padStart(2,"0");
+  $("optimal").innerHTML =
+    `<span class="when">${f.time.toLocaleDateString("de-DE",{weekday:"short"})} ` +
+    `${f.time.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})} Uhr</span> ` +
+    `– in <span class="countdown">${pad(h)}:${pad(m)}:${pad(s)}</span><br>` +
+    `<span class="sub">Mond dann ${f.moonAlt.toFixed(0)}° über dem Horizont ` +
+    `(Azimut ${f.moonAz.toFixed(0)}°), Wolken ${Math.round(f.cloud)} %</span>`;
+}
+
+/* ============================================================
+   5) DARSTELLUNG: HIMMELSANBLICK
+   ============================================================ */
+const skyCanvas = $("skyCanvas");
+const sctx = skyCanvas.getContext("2d");
+let viewBearing = 0;      // Richtung in der Mitte
+const VIEW_SPAN = 160;    // Grad sichtbarer Himmelsausschnitt
+
+function sizeCanvas(c){
+  const dpr = window.devicePixelRatio || 1;
+  const rect = c.getBoundingClientRect();
+  c.width = Math.round(rect.width * dpr);
+  c.height = Math.round(rect.height * dpr);
+  return dpr;
+}
+window.addEventListener("resize", ()=>{ sizeCanvas(skyCanvas); sizeCanvas($("moonCanvas")); });
+
+function azToX(az, center, W){
+  let d = norm360(az - center + 180) - 180;   // -180..180 relativ zur Mitte
+  if (Math.abs(d) > VIEW_SPAN/2) return null; // außerhalb des Blicks
+  return W/2 + (d / VIEW_SPAN) * W;
+}
+function altToY(alt, H){
+  // Höhe -12°..90° -> unten..oben
+  const minAlt = -12, maxAlt = 90;
+  const a = Math.max(minAlt, Math.min(maxAlt, alt));
+  return H - ((a - minAlt)/(maxAlt - minAlt)) * H;
+}
+
+function drawSky(now){
+  const dpr = window.devicePixelRatio || 1;
+  const W = skyCanvas.width, H = skyCanvas.height;
+  if (W === 0) return;
+  const bearing = state.heading !== null
+      ? state.heading : viewBearing;
+
+  // --- Himmel-Farbverlauf nach Sonnenhöhe
+  let sunAlt = -30;
+  if (state.lat !== null) sunAlt = sunPosition(now, state.lat, state.lon).alt;
+  const t = Math.max(0, Math.min(1, (sunAlt + 12) / 24)); // 0=Nacht,1=Tag
+  const top = blendColor([8,10,30],[96,150,220], t);
+  const hor = blendColor([20,24,58],[196,214,235], t);
+  const grad = sctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0, `rgb(${top})`);
+  grad.addColorStop(1, `rgb(${hor})`);
+  sctx.fillStyle = grad;
+  sctx.fillRect(0,0,W,H);
+
+  // Sterne bei Nacht
+  if (t < 0.35) drawStars(sctx, W, H, now, 1 - t/0.35);
+
+  // --- Horizontlinie
+  const horizonY = altToY(0, H);
+  sctx.fillStyle = blendColor([12,16,34],[40,60,50], t);
+  sctx.fillRect(0, horizonY, W, H - horizonY);
+  sctx.strokeStyle = "rgba(255,255,255,.5)";
+  sctx.setLineDash([6,6]);
+  sctx.beginPath(); sctx.moveTo(0,horizonY); sctx.lineTo(W,horizonY); sctx.stroke();
+  sctx.setLineDash([]);
+  sctx.fillStyle = "rgba(255,255,255,.6)";
+  sctx.font = `${11*dpr}px sans-serif`;
+  sctx.textAlign = "center";
+  sctx.fillText("Horizont 0°", W/2, horizonY - 4*dpr);
+
+  // --- Kompass-Beschriftungen
+  const dirs = [[0,"N"],[45,"NO"],[90,"O"],[135,"SO"],[180,"S"],[225,"SW"],[270,"W"],[315,"NW"]];
+  for (const [az,label] of dirs){
+    const x = azToX(az, bearing, W);
+    if (x === null) continue;
+    sctx.fillStyle = label.length===1 ? "rgba(255,255,255,.9)" : "rgba(255,255,255,.45)";
+    sctx.font = `${(label.length===1?13:10)*dpr}px sans-serif`;
+    sctx.fillText(label, x, H - 6*dpr);
+    sctx.fillRect(x-0.5*dpr, horizonY, 1*dpr, 8*dpr);
+  }
+
+  // --- Sonne & Mond zeichnen
+  if (state.lat !== null){
+    const sun = sunPosition(now, state.lat, state.lon);
+    const moon = moonPosition(now, state.lat, state.lon);
+    drawSun(sun, bearing, W, H, dpr);
+    drawMoon(sun, moon, bearing, W, H, dpr, now);
+    updateSunMoonStatus(sun, moon);
+  } else {
+    sctx.fillStyle = "rgba(255,255,255,.5)";
+    sctx.fillText("Warte auf Standort…", W/2, H/2);
+  }
+}
+
+function blendColor(a,b,t){
+  return a.map((v,i)=>Math.round(v + (b[i]-v)*t)).join(",");
+}
+
+function drawStars(ctx, W, H, now, alpha){
+  // deterministische "zufällige" Sterne
+  ctx.save();
+  for (let i=0;i<80;i++){
+    const seed = i*2654435761 % 4294967296;
+    const az = (seed % 360);
+    const alt = ((seed>>8) % 100) * 0.9;
+    const x = azToX(az, state.heading!==null?state.heading:viewBearing, W);
+    if (x===null) continue;
+    const y = altToY(alt, H);
+    const tw = 0.5 + 0.5*Math.sin(now.getTime()/700 + i);
+    ctx.fillStyle = `rgba(255,255,255,${0.7*alpha*tw})`;
+    const r = ((seed>>16)%3 ? 1 : 1.8) * (window.devicePixelRatio||1);
+    ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawSun(sun, bearing, W, H, dpr){
+  const x = azToX(sun.az, bearing, W);
+  const y = altToY(sun.alt, H);
+  if (x !== null){
+    const r = 22*dpr;
+    const g = sctx.createRadialGradient(x,y,0,x,y,r*3);
+    g.addColorStop(0,"rgba(255,220,90,.95)");
+    g.addColorStop(0.35,"rgba(255,180,60,.5)");
+    g.addColorStop(1,"rgba(255,160,40,0)");
+    sctx.fillStyle = g;
+    sctx.beginPath(); sctx.arc(x,y,r*3,0,7); sctx.fill();
+    sctx.fillStyle = "#ffd257";
+    sctx.beginPath(); sctx.arc(x,y,r*0.75,0,7); sctx.fill();
+  }
+  drawEdgeArrow(sun.az, bearing, W, H, "#ffd257", "☀");
+}
+
+function drawMoon(sun, moon, bearing, W, H, dpr, now){
+  const x = azToX(moon.az, bearing, W);
+  const y = altToY(moon.alt, H);
+  const r = 16*dpr;
+  if (x !== null){
+    // Scheibe (dunkel) + beleuchteter Anteil
+    sctx.save();
+    sctx.beginPath(); sctx.arc(x,y,r,0,7);
+    sctx.fillStyle = "#3a3f55"; sctx.fill();
+    sctx.clip();
+    sctx.fillStyle = "#f0eecb";
+    const ph = moonPhaseInfo(now);
+    drawPhasePath(sctx, x, y, r, ph.phase);
+    sctx.fill();
+    sctx.restore();
+    // Glow
+    const g = sctx.createRadialGradient(x,y,r*0.5,x,y,r*2.2);
+    g.addColorStop(0,"rgba(220,228,255,.35)");
+    g.addColorStop(1,"rgba(220,228,255,0)");
+    sctx.fillStyle = g;
+    sctx.beginPath(); sctx.arc(x,y,r*2.2,0,7); sctx.fill();
+  }
+  drawEdgeArrow(moon.az, bearing, W, H, "#cfd8ff", "☾");
+}
+
+// Pfad des beleuchteten Teils; phase 0..1 (0=Neumond, 0.5=Vollmond)
+function drawPhasePath(ctx, x, y, r, phase){
+  const k = Math.cos(2*Math.PI*phase);       // 1=Neumond, -1=Vollmond
+  const waxing = phase <= 0.5;
+  ctx.beginPath();
+  if (waxing){
+    ctx.arc(x, y, r, -Math.PI/2, Math.PI/2, false);            // rechte Hälfte
+    ctx.ellipse(x, y, Math.abs(k)*r, r, 0, Math.PI/2, -Math.PI/2, k > 0);
+  } else {
+    ctx.arc(x, y, r, Math.PI/2, -Math.PI/2, false);             // linke Hälfte
+    ctx.ellipse(x, y, Math.abs(k)*r, r, 0, -Math.PI/2, Math.PI/2, k < 0);
+  }
+  ctx.closePath();
+}
+
+function drawEdgeArrow(az, bearing, W, H, color, glyph){
+  let d = norm360(az - bearing + 180) - 180;
+  if (Math.abs(d) <= VIEW_SPAN/2) return;   // ist sichtbar
+  const dpr = window.devicePixelRatio||1;
+  const left = d < 0;
+  const x = left ? 14*dpr : W - 14*dpr;
+  sctx.save();
+  sctx.fillStyle = color;
+  sctx.font = `${16*dpr}px sans-serif`;
+  sctx.textAlign = "center";
+  sctx.fillText(glyph, x, H/2);
+  sctx.font = `${10*dpr}px sans-serif`;
+  const rel = left ? "◀" : "▶";
+  sctx.fillText(`${rel} ${Math.abs(d).toFixed(0)}°`, x, H/2 + 16*dpr);
+  sctx.restore();
+}
+
+/* --- Status der Sonne / des Mondes (über/unter Horizont) + Meldungen --- */
+function updateSunMoonStatus(sun, moon){
+  const sunUp = sun.alt >= 0, moonUp = moon.alt >= 0;
+  const sb = $("sunBadge"), mb = $("moonBadge");
+  sb.className = "badge " + (sunUp ? "up" : "down");
+  sb.textContent = sunUp ? "☀ aufgegangen – über dem Horizont" : "☾ unter dem Horizont";
+  mb.className = "badge " + (moonUp ? "up" : "down");
+  mb.textContent = moonUp ? "🌙 aufgegangen – über dem Horizont" : "🌙 unter dem Horizont";
+
+  $("sunAlt").textContent = `${sun.alt.toFixed(1)}°`;
+  $("sunInfo").textContent = `Azimut ${sun.az.toFixed(0)}° · ${sunUp?"über":"unter"} dem Horizont`;
+  $("moonAlt").textContent = `${moon.alt.toFixed(1)}°`;
+  $("moonInfo").textContent = `Azimut ${moon.az.toFixed(0)}° · ${moonUp?"über":"unter"} dem Horizont`;
+
+  // deutliche Meldung bei Auf-/Untergang
+  if (state.lastSunUp !== null && state.lastSunUp !== sunUp){
+    toast(sunUp ? "☀️ Die Sonne ist aufgegangen!" : "🌇 Die Sonne ist untergegangen!", 6000);
+    vibrate();
+  }
+  if (state.lastMoonUp !== null && state.lastMoonUp !== moonUp){
+    toast(moonUp ? "🌙 Der Mond ist aufgegangen!" : "🌑 Der Mond ist untergegangen!", 6000);
+    vibrate();
+  }
+  state.lastSunUp = sunUp;
+  state.lastMoonUp = moonUp;
+}
+function vibrate(){ if (navigator.vibrate) navigator.vibrate([120,60,120]); }
+
+/* --- Mondphasen-Widget --- */
+function drawMoonWidget(now){
+  const c = $("moonCanvas");
+  const dpr = window.devicePixelRatio||1;
+  const ctx = c.getContext("2d");
+  const W = c.width, H = c.height;
+  ctx.clearRect(0,0,W,H);
+  const ph = moonPhaseInfo(now);
+  const x = W/2, y = H/2, r = Math.min(W,H)/2 - 8;
+  // Scheibe dunkel
+  ctx.beginPath(); ctx.arc(x,y,r,0,7);
+  ctx.fillStyle = "#20243a"; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = "#f0eecb";
+  drawPhasePath(ctx, x, y, r, ph.phase);
+  ctx.fill();
+  ctx.restore();
+  // Krater andeutungsweise
+  ctx.strokeStyle = "rgba(255,255,255,.25)";
+  ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.stroke();
+
+  $("phaseName").textContent = ph.name;
+  const illum = Math.round(ph.illum*100);
+  $("phaseInfo").textContent =
+    `Beleuchtung ${illum} %  •  Mondalter ${ph.age.toFixed(1)} Tage  •  ` +
+    (ph.waxing ? "zunehmend" : "abnehmend") +
+    `  •  nächster Neumond in ${((SYNODIC - ph.age) % SYNODIC).toFixed(1)} Tagen`;
+}
+
+/* ============================================================
+   6) MANUELL DREHEN (Desktop-Test / ohne Sensor)
+   ============================================================ */
+(function(){
+  let dragging = false, startX = 0, startBearing = 0;
+  skyCanvas.addEventListener("pointerdown", e=>{
+    dragging = true; startX = e.clientX;
+    startBearing = state.heading !== null ? state.heading : viewBearing;
+    skyCanvas.setPointerCapture(e.pointerId);
+  });
+  skyCanvas.addEventListener("pointermove", e=>{
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    viewBearing = norm360(startBearing - dx * (VIEW_SPAN / skyCanvas.getBoundingClientRect().width));
+    if (state.heading !== null) state.manualHeading = 0; // Sensor übernimmt
+    updateHeadingInfo();
+  });
+  const stop = ()=>{ dragging = false; };
+  skyCanvas.addEventListener("pointerup", stop);
+  skyCanvas.addEventListener("pointercancel", stop);
+})();
+
+function updateHeadingInfo(){
+  const el = $("headingInfo");
+  if (state.heading !== null){
+    el.textContent = `Kompass: ${state.heading.toFixed(0)}° (Sensor aktiv)`;
+  } else {
+    el.textContent = `Kein Kompass-Sensor – Bildschirm ziehen zum Drehen (Richtung ${norm360(viewBearing).toFixed(0)}°)`;
+  }
+}
+
+/* ============================================================
+   7) MAIN LOOP
+   ============================================================ */
+let weatherTimer = null;
+function tick(){
+  const now = new Date();
+  drawSky(now);
+  drawMoonWidget(now);
+  renderOptimalCountdown();
+  updateHeadingInfo();
+  requestAnimationFrame(()=>setTimeout(tick, 250)); // ~4 fps reicht, schont Akku
+}
+
+$("startBtn").addEventListener("click", ()=>{
+  $("startOverlay").style.display = "none";
+  sizeCanvas(skyCanvas); sizeCanvas($("moonCanvas"));
+  startSensors();
+  weatherTimer = setInterval(loadWeather, 10*60*1000); // Wetter alle 10 min
+  tick();
+});
+
+// Falls Seite per HTTPS/localhost lädt und Berechtigungen schon erteilt sind:
+if (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1"){
+  // Start-Overlay bleibt trotzdem, da Nutzer Interaktion für iOS-Permission braucht.
+}
+</script>
+</body>
+</html>
